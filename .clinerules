@@ -1,0 +1,7 @@
+# Selfio.ai Project Rules
+
+- Root `app/` is the active Next.js App Router directory.
+- Legacy royal-portrait code lives in `legacy-src/` for reference only.
+- Template subrepos are cloned under `temp-repos/` — do not modify them in place.
+- Do not overwrite protected root configs: `package.json`, `next.config.*`, `postcss.config.*`, `.gitignore`, `.env.local`.
+- Feature implementations belong in root `app/(dashboard)/` and `app/api/` routes.

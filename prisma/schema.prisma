@@ -7,18 +7,22 @@ datasource db {
   provider = "postgresql"
 }
 
+// =========================================================
+// NextAuth.js models (Google OAuth + Prisma Adapter)
+// =========================================================
+
 model Account {
   id                String  @id @default(cuid())
   userId            String
   type              String
   provider          String
   providerAccountId String
-  refresh_token     String?
-  access_token      String?
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
   expires_at        Int?
   token_type        String?
   scope             String?
-  id_token          String?
+  id_token          String? @db.Text
   session_state     String?
   user              User    @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -34,16 +38,14 @@ model Session {
 }
 
 model User {
-  id                    String                  @id @default(cuid())
-  name                  String?
-  email                 String?                 @unique
-  emailVerified         DateTime?
-  image                 String?
-  credits               Int                     @default(0)
-  customApiKey          String?                 @db.Text
-  accounts              Account[]
-  sessions              Session[]
-  RoyalPortraitCreation RoyalPortraitCreation[]
+  id            String    @id @default(cuid())
+  name          String?
+  email         String?   @unique
+  emailVerified DateTime?
+  image         String?
+  accounts      Account[]
+  sessions      Session[]
+  profile       Profile?
 }
 
 model VerificationToken {
@@ -54,17 +56,196 @@ model VerificationToken {
   @@unique([identifier, token])
 }
 
-model RoyalPortraitCreation {
+// =========================================================
+// Unified Profile — tracks credits, trial usage, rewards,
+// and anti-abuse signals for both signed-in and guest users.
+// =========================================================
+
+model Profile {
+  id                   String   @id @default(cuid())
+  userId               String?  @unique
+  user                 User?    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  // Anti-abuse / anonymous tracking
+  deviceFingerprint    String?  @unique
+  countryCode          String?
+  ipAddress            String?
+
+  // Freemium economy (see .clinerules)
+  freeTrialCredits     Int      @default(2)
+  paidCredits          Int      @default(0)
+
+  // WhatsApp share-to-unlock reward tracking (Pakistan growth loop)
+  whatsappShareRewards Int      @default(0)
+
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+
+  paymentReceipts      PaymentReceipt[]
+  royalPortraits       RoyalPortrait[]
+  magicSelfArts        MagicSelfArt[]
+  weddingPhotos        WeddingPhoto[]
+  kidToAdults          KidToAdult[]
+  travelStudios        TravelStudio[]
+  fitnessSimulations   FitnessSimulation[]
+  groupPhotos          GroupPhoto[]
+}
+
+// =========================================================
+// Manual payment receipts — bank transfer / Payoneer uploads
+// awaiting admin approval (used where Safepay/2Checkout are
+// unavailable, e.g. Pakistan manual bank transfer flow).
+// =========================================================
+
+model PaymentReceipt {
+  id             String    @id @default(cuid())
+  profileId      String
+  profile        Profile   @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  method         String // "bank_transfer" | "payoneer"
+  amount         Float
+  currency       String    @default("PKR")
+  receiptUrl     String    @db.Text
+  reference      String?
+
+  status         String    @default("pending") // pending | approved | rejected
+  creditsAwarded Int?
+  adminNote      String?   @db.Text
+  reviewedAt     DateTime?
+
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+}
+
+// =========================================================
+// Generation logs — one model per feature tool
+// =========================================================
+
+model RoyalPortrait {
   id          String   @id @default(cuid())
-  userId      String
-  inputImage  String
-  resultImage String?
+  profileId   String
+  profile     Profile  @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  inputImage  String   @db.Text
+  resultImage String?  @db.Text
   styleName   String
+  prompt      String?  @db.Text
   aspectRatio String   @default("auto")
   status      String   @default("processing")
   requestId   String?  @unique
-  error       String?
+  error       String?  @db.Text
   creditCost  Int      @default(2)
+
   createdAt   DateTime @default(now())
-  User        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  updatedAt   DateTime @updatedAt
+}
+
+model MagicSelfArt {
+  id          String   @id @default(cuid())
+  profileId   String
+  profile     Profile  @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  inputImage  String   @db.Text
+  resultImage String?  @db.Text
+  prompt      String   @db.Text
+  style       String
+  status      String   @default("processing")
+  requestId   String?  @unique
+  error       String?  @db.Text
+  creditCost  Int      @default(3)
+
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model WeddingPhoto {
+  id            String   @id @default(cuid())
+  profileId     String
+  profile       Profile  @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  prompt        String   @db.Text
+  inputImage    String   @db.Text
+  templateImage String?  @db.Text
+  resultImage   String?  @db.Text
+  aspectRatio   String   @default("1:1")
+  activeTab     String   @default("template")
+  status        String   @default("processing")
+  requestId     String?  @unique
+  error         String?  @db.Text
+  creditCost    Int      @default(18)
+
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+}
+
+model KidToAdult {
+  id          String   @id @default(cuid())
+  profileId   String
+  profile     Profile  @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  inputImage  String   @db.Text
+  resultImage String?  @db.Text
+  prompt      String   @db.Text
+  modelName   String?
+  status      String   @default("processing")
+  requestId   String?  @unique
+  error       String?  @db.Text
+  creditCost  Int      @default(3)
+
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model TravelStudio {
+  id          String   @id @default(cuid())
+  profileId   String
+  profile     Profile  @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  inputImage  String   @db.Text
+  resultImage String?  @db.Text
+  prompt      String   @db.Text
+  destination String
+  modelName   String?
+  status      String   @default("processing")
+  requestId   String?  @unique
+  error       String?  @db.Text
+  creditCost  Int      @default(3)
+
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model FitnessSimulation {
+  id          String   @id @default(cuid())
+  profileId   String
+  profile     Profile  @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  inputImage  String   @db.Text
+  resultImage String?  @db.Text
+  prompt      String?  @db.Text
+  goal        String?
+  status      String   @default("processing")
+  requestId   String?  @unique
+  error       String?  @db.Text
+  creditCost  Int      @default(3)
+
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model GroupPhoto {
+  id          String   @id @default(cuid())
+  profileId   String
+  profile     Profile  @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  inputImage  String?  @db.Text
+  resultImage String?  @db.Text
+  prompt      String?  @db.Text
+  status      String   @default("processing")
+  requestId   String?  @unique
+  error       String?  @db.Text
+  creditCost  Int      @default(10)
+
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
 }
